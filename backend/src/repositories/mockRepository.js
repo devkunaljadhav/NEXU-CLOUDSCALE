@@ -23,6 +23,10 @@ function withAvailability(event) {
   return { ...clone(event), availableSeats: event.totalSeats - event.bookedSeats.length };
 }
 
+const sortSeats = (seats) => [...seats].sort((left, right) =>
+  left.localeCompare(right, "en", { numeric: true })
+);
+
 export const mockRepository = {
   async health() {
     return { databaseMode: "mock", databaseConnected: true };
@@ -73,7 +77,7 @@ export const mockRepository = {
         id: generateBookingId(),
         eventId: event.id,
         customer: clone(payload.customer),
-        seats: [...payload.seats].sort(),
+        seats: sortSeats(payload.seats),
         totalAmount: event.ticketPrice * payload.seats.length,
         status: "PENDING",
         createdAt: new Date().toISOString()

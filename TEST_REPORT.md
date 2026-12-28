@@ -13,10 +13,11 @@ Result: **Passed**
 | Area | Tests |
 |---|---:|
 | Health, events, and event lookup | 3 |
-| Booking creation and validation | 7 |
+| Booking creation and validation | 8 |
 | Booking lookup and status | 2 |
 | Duplicate/concurrent seat booking | 2 |
-| **Total** | **14** |
+| Cancellation and seat reuse | 1 |
+| **Total** | **16** |
 
 The suite passed successfully in mock database mode.
 
@@ -30,6 +31,8 @@ Covered scenarios include:
 - Missing seats
 - Invalid and duplicate seats
 - Already-booked seats
+- Pre-booked seed seats
+- Cancelled-seat reuse
 - Booking lookup
 - Invalid booking status
 - Concurrent requests for the same seat

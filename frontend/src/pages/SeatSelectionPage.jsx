@@ -30,7 +30,7 @@ export default function SeatSelectionPage() {
     if (event.bookedSeats.includes(seat)) return;
     if (selected.includes(seat)) setSelected(selected.filter((item) => item !== seat));
     else if (selected.length >= 10) setNotice("You can book a maximum of 10 seats.");
-    else setSelected([...selected, seat].sort());
+    else setSelected([...selected, seat].sort((left, right) => left.localeCompare(right, "en", { numeric: true })));
   };
 
   const continueBooking = () => {

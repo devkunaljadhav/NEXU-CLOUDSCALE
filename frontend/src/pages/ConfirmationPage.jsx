@@ -41,7 +41,7 @@ export default function ConfirmationPage() {
   return (
     <section className="section confirmation-page">
       <div className="container narrow">
-        <div className="confirmation-success"><span><CheckCircle2 /></span><h1>Booking successful!</h1><p>Your seats are reserved and your booking is confirmed.</p></div>
+        <div className="confirmation-success"><span><CheckCircle2 /></span><h1>Booking successful!</h1><p>Your seats are reserved. Booking status: {booking.status}.</p></div>
         <div className="ticket-card">
           <div className="ticket-card-header"><div><span>Booking ID</span><strong>{booking.id}</strong></div><span className="status-badge confirmed">{booking.status}</span></div>
           <div className="ticket-details">

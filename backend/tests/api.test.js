@@ -45,11 +45,20 @@ describe("NEXU CloudScale API", () => {
     const response = await request(app).post("/api/bookings").send({
       eventId: "event-001",
       customer: { name: "Test User", email: "test@example.com", phone: "9876543210" },
-      seats: ["A1", "A2"]
+      seats: ["D1", "D2"]
     });
     expect(response.status).toBe(201);
-    expect(response.body.data.seats).toEqual(["A1", "A2"]);
+    expect(response.body.data.seats).toEqual(["D1", "D2"]);
     expect(response.body.data.totalAmount).toBe(4998);
+  });
+
+  test("rejects a seat pre-booked in the seed data", async () => {
+    const response = await request(app).post("/api/bookings").send({
+      eventId: "event-001",
+      customer: { name: "Test User", email: "test@example.com", phone: "9876543210" },
+      seats: ["A2"]
+    });
+    expect(response.status).toBe(409);
   });
 
   test("rejects invalid email", async () => {
@@ -115,7 +124,7 @@ describe("NEXU CloudScale API", () => {
     const created = await request(app).post("/api/bookings").send({
       eventId: "event-001",
       customer: { name: "Lookup User", email: "lookup@example.com", phone: "9876543212" },
-      seats: ["C3"]
+      seats: ["D5"]
     });
     const response = await request(app).get(`/api/bookings/${created.body.data.id}`);
     expect(response.status).toBe(200);
@@ -130,6 +139,28 @@ describe("NEXU CloudScale API", () => {
     });
     const response = await request(app).patch(`/api/bookings/${created.body.data.id}/status`).send({ status: "UNKNOWN" });
     expect(response.status).toBe(400);
+  });
+
+  test("cancelling a booking releases its seats for reuse", async () => {
+    const created = await request(app).post("/api/bookings").send({
+      eventId: "event-001",
+      customer: { name: "Cancelled User", email: "cancelled@example.com", phone: "9876543214" },
+      seats: ["D6"]
+    });
+    expect(created.status).toBe(201);
+
+    const cancelled = await request(app)
+      .patch(`/api/bookings/${created.body.data.id}/status`)
+      .send({ status: "CANCELLED" });
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.body.data.status).toBe("CANCELLED");
+
+    const reused = await request(app).post("/api/bookings").send({
+      eventId: "event-001",
+      customer: { name: "Next User", email: "next@example.com", phone: "9876543215" },
+      seats: ["D6"]
+    });
+    expect(reused.status).toBe(201);
   });
 
   test("allows only one concurrent request to reserve the same seat", async () => {
