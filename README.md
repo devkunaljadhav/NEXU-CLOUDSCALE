@@ -51,6 +51,8 @@ flowchart TD
 
 The frontend calls a central Axios client. Routes call controllers, controllers call services, and services call repository implementations. This keeps HTTP, business logic, and data access separate and makes future MongoDB integration possible without rewriting the UI or API.
 
+For the proposed AWS deployment architecture, current-versus-proposed implementation status, and editable diagram, see [docs/architecture.md](./docs/architecture.md), [Mermaid source](./docs/architecture.mmd), and [SVG diagram](./docs/architecture.svg).
+
 ## Project Structure
 
 ```text
