@@ -210,16 +210,38 @@ The current repository uses an in-memory event and booking collection. Booking c
 
 This mock lock is **not** production distributed concurrency protection. It does not coordinate multiple server instances or survive process restarts.
 
-For MongoDB Atlas, the recommended future design is:
+## MongoDB Atlas Integration
 
-- Implement a `MongoRepository` behind the existing repository interface.
-- Store events in an `events` collection.
-- Store bookings in a `bookings` collection.
-- Store active seat reservations in a `booking_seats` collection.
-- Use a compound unique index on `(eventId, seatNumber)` for active reservations.
-- Use MongoDB transactions and an atomic reserve operation.
-- Make cancellation remove or mark the reservation inactive so its seats can be reused.
-- Use MongoDB change streams or a queue for downstream notifications if needed.
+MongoDB support is implemented behind the existing repository interface. The application stays in mock mode by default.
+
+Set these values in `backend/.env`:
+
+```text
+DATABASE_MODE=mongodb
+MONGODB_URI=your-private-atlas-connection-string
+```
+
+Never commit a real URI or credentials.
+
+Start the backend after configuring the URI:
+
+```powershell
+cd backend
+npm install
+npm run dev
+```
+
+Startup will connect through Mongoose, synchronize model indexes, and seed event documents only when their `id` does not already exist.
+
+MongoDB persistence uses:
+
+- `MongoEvent` documents for events.
+- `MongoBooking` documents for bookings.
+- `SeatReservation` documents for active seat reservations.
+- A unique compound index on `(eventId, seatNumber)` with `active: true`.
+- MongoDB transactions for booking creation and cancellation when the Atlas deployment supports transactions.
+
+The health endpoint reports `databaseMode: mongodb` and `databaseConnected: true` after a successful MongoDB connection.
 
 ## Future AWS Architecture
 

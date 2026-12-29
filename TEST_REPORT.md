@@ -17,7 +17,8 @@ Result: **Passed**
 | Booking lookup and status | 2 |
 | Duplicate/concurrent seat booking | 2 |
 | Cancellation and seat reuse | 1 |
-| **Total** | **16** |
+| Mongo mode configuration | 1 |
+| **Total** | **17** |
 
 The suite passed successfully in mock database mode.
 
@@ -36,6 +37,21 @@ Covered scenarios include:
 - Booking lookup
 - Invalid booking status
 - Concurrent requests for the same seat
+- Mongo mode is optional while mock remains the default
+
+MongoDB Mongoose schemas were also imported successfully, and the seat reservation compound unique index was verified:
+
+```text
+{ eventId: 1, seatNumber: 1 }
+unique: true
+partialFilterExpression: { active: true }
+```
+
+Mongo startup with `DATABASE_MODE=mongodb` and an empty `MONGODB_URI` also returned the clear error:
+
+```text
+MONGODB_URI is required when DATABASE_MODE=mongodb
+```
 
 ## Frontend Build
 

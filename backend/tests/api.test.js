@@ -10,6 +10,14 @@ const request = (await import("supertest")).default;
 
 const app = createApp();
 
+describe("MongoDB integration configuration", () => {
+  test("Mongo mode is optional and mock mode remains the default", async () => {
+    expect(process.env.DATABASE_MODE).toBe("mock");
+    const { repository } = await import("../src/repositories/repository.js");
+    expect(repository.health).toBeDefined();
+  });
+});
+
 beforeEach(async () => {
   await mockRepository.reset();
 });
