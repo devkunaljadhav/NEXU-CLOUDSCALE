@@ -243,8 +243,33 @@ MongoDB persistence uses:
 
 The health endpoint reports `databaseMode: mongodb` and `databaseConnected: true` after a successful MongoDB connection.
 
-## Future AWS Architecture
+## AWS Deployment Preparation
 
-The project is intentionally not AWS-deployed. A future production layout could use a React build hosted in S3 and CloudFront, an Express API in ECS or EC2 behind an Application Load Balancer, MongoDB Atlas through a private network, and CloudWatch for metrics and logs. CI/CD and infrastructure-as-code should be added in a later phase.
+AWS deployment assets are prepared, but Terraform has not been applied and no AWS resources have been created. The planned architecture uses an internet-facing ALB across two AZs, private EC2 Auto Scaling instances running Docker/Nginx/Node, a single NAT Gateway for Atlas TLS egress, S3/ECR artifacts, IAM OIDC for GitHub Actions, Secrets Manager, and CloudWatch.
 
-AWS infrastructure, Docker, Kubernetes, Terraform, and CI/CD are not configured in this project.
+- [Deployment instructions](./docs/AWS_DEPLOYMENT.md)
+- [Architecture and security](./docs/AWS_ARCHITECTURE.md)
+- [Planning cost ranges](./docs/AWS_COST_ESTIMATE.md)
+
+Terraform deployment is deliberately not automatic. The ASG starts at zero, and the GitHub deployment workflow is manually dispatched behind a production environment approval. The one-NAT design is a cost/resilience trade-off and should be upgraded to per-AZ egress for production availability.
+
+## AWS Deployment Documentation
+
+The complete deployment package is in the repository root:
+
+- [AWS_DEPLOYMENT_GUIDE.md](./AWS_DEPLOYMENT_GUIDE.md) - End-to-end AWS deployment procedure.
+- [AWS_ARCHITECTURE.md](./AWS_ARCHITECTURE.md) - Architecture, network, request, CI/CD, and recovery diagrams.
+- [DOCKER_GUIDE.md](./DOCKER_GUIDE.md) - Docker images, Compose example, EC2 containers, and image handling.
+- [TERRAFORM_GUIDE.md](./TERRAFORM_GUIDE.md) - Existing infrastructure modules and safe Terraform workflow.
+- [CI_CD_GUIDE.md](./CI_CD_GUIDE.md) - GitHub Actions, OIDC, ECR, rolling deployment, and rollback.
+- [SECURITY_AND_DATABASE_GUIDE.md](./SECURITY_AND_DATABASE_GUIDE.md) - IAM, secrets, network, MongoDB, backup, and concurrency security.
+- [PERFORMANCE_AND_LOAD_TESTING.md](./PERFORMANCE_AND_LOAD_TESTING.md) - k6 and Node load tests plus evidence templates.
+- [COST_OPTIMIZATION.md](./COST_OPTIMIZATION.md) - Illustrative MAU scenarios and cost controls.
+- [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) - Local, Docker, EC2, ALB, Atlas, Terraform, CI/CD, and monitoring fixes.
+- [DEPLOYMENT_CHECKLIST.md](./DEPLOYMENT_CHECKLIST.md) - Production readiness and assessment evidence checklist.
+
+Existing repository reports:
+
+- [docs/AWS_DEPLOYMENT.md](./docs/AWS_DEPLOYMENT.md)
+- [docs/AWS_ARCHITECTURE.md](./docs/AWS_ARCHITECTURE.md)
+- [docs/AWS_COST_ESTIMATE.md](./docs/AWS_COST_ESTIMATE.md)

@@ -31,6 +31,13 @@ describe("NEXU CloudScale API", () => {
     expect(response.body.databaseConnected).toBe(true);
   });
 
+  test("readiness endpoint reports database availability", async () => {
+    const response = await request(app).get("/health/ready");
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe("ready");
+    expect(response.body.databaseConnected).toBe(true);
+  });
+
   test("lists events and supports filters", async () => {
     const response = await request(app).get("/api/events").query({ category: "music", city: "Mumbai" });
     expect(response.status).toBe(200);
