@@ -2,7 +2,8 @@ import express from "express";
 import rateLimit from "express-rate-limit";
 import { body } from "express-validator";
 import { validate } from "../middleware/validate.js";
-import { createBooking, getBooking, listBookings, updateBookingStatus } from "../controllers/bookingController.js";
+import { createBooking, getBooking, listBookings, cancelBooking } from "../controllers/bookingController.js";
+import { authenticate } from "../middleware/auth.js";
 
 const router = express.Router();
 
@@ -14,9 +15,10 @@ const bookingLimiter = rateLimit({
   message: { success: false, message: "Too many booking requests. Please try again shortly." }
 });
 
-router.get("/", listBookings);
+router.get("/", authenticate, listBookings);
 router.post(
   "/",
+  authenticate,
   bookingLimiter,
   body("eventId").isString().notEmpty().withMessage("Event ID is required"),
   body("customer.name").trim().isLength({ min: 2, max: 100 }).withMessage("Name must be between 2 and 100 characters"),
@@ -27,12 +29,7 @@ router.post(
   validate,
   createBooking
 );
-router.get("/:id", getBooking);
-router.patch(
-  "/:id/status",
-  body("status").isString().isIn(["PENDING", "CONFIRMED", "CANCELLED"]).withMessage("Invalid booking status"),
-  validate,
-  updateBookingStatus
-);
+router.get("/:id", authenticate, getBooking);
+router.post("/:id/cancel", authenticate, cancelBooking);
 
 export default router;

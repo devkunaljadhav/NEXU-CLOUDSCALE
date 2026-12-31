@@ -1,0 +1,137 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  FAILED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id           String         @id @default(cuid())
+  name         String
+  email        String         @unique
+  phone        String?
+  passwordHash String
+  role         Role           @default(USER)
+  bookings     Booking[]
+  refreshTokens RefreshToken[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+}
+
+model Event {
+  id            String        @id @default(cuid())
+  title         String
+  description   String
+  category      String
+  city          String
+  venue         String
+  eventDate     DateTime
+  totalSeats    Int
+  availableSeats Int
+  price         Decimal       @db.Decimal(10, 2)
+  bannerUrl     String?
+  status        EventStatus   @default(PUBLISHED)
+  bookings      Booking[]
+  seats         BookingSeat[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([category])
+  @@index([city])
+  @@index([eventDate])
+  @@index([status])
+}
+
+model Booking {
+  id               String        @id @default(cuid())
+  bookingReference String        @unique
+  userId           String
+  eventId          String
+  customerName     String
+  customerEmail    String
+  customerPhone    String
+  totalAmount      Decimal       @db.Decimal(10, 2)
+  status           BookingStatus @default(PENDING)
+  user             User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  event            Event         @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  seats            BookingSeat[]
+  outboxEvents     OutboxEvent[]
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([eventId])
+  @@index([status])
+}
+
+model BookingSeat {
+  id         String   @id @default(cuid())
+  eventId    String
+  bookingId  String
+  seatNumber String
+  event      Event    @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([eventId, seatNumber])
+  @@index([bookingId])
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  replacedBy String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model OutboxEvent {
+  id            String       @id @default(cuid())
+  bookingId     String
+  eventType     String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  lastError     String?
+  availableAt   DateTime     @default(now())
+  processedAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  booking       Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt])
+  @@index([bookingId])
+}

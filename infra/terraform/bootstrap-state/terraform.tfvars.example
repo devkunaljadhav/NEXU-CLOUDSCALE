@@ -1,2 +1,0 @@
-aws_region        = "ap-south-1"
-state_bucket_name = "REPLACE_WITH_GLOBALLY_UNIQUE_NEXU_TERRAFORM_STATE_BUCKET"

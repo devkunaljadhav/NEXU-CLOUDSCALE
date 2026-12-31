@@ -1,167 +1,55 @@
-# NEXU CloudScale Cost Optimization
+# AWS cost optimization
 
-## Important cost notice
+This guide is about lowering cost without hiding reliability or security risks. AWS prices and free-tier eligibility depend on account age, region, and current AWS terms. Check the AWS Pricing Calculator and Cost Explorer for your account; this guide does not promise a free deployment.
 
-The figures in this guide are illustrative planning ranges, not confirmed 2026 or 2027 prices. AWS pricing varies by region, usage, contracts, and billing account. MongoDB Atlas pricing varies by tier and cloud region.
+## Set a spending guardrail first
 
-Verify with:
+1. In AWS Billing, add a monthly AWS Budget at a small amount you can afford.
+2. Set email alerts around 50%, 80%, and 100% of that budget. Add a forecast alert as well.
+3. If available, enable Cost Anomaly Detection and email notifications.
+4. Remember: a budget alert notifies you; it does **not** stop resources or cap the bill.
+5. Review Cost Explorer by service at least weekly while the demo is live.
 
-- AWS Pricing Calculator.
-- AWS Cost Explorer.
-- AWS Budgets.
-- MongoDB Atlas billing and pricing.
+## Biggest cost drivers in this deployment
 
-## Assumptions
+| Resource | What can create cost | Safer cost control |
+| --- | --- | --- |
+| EC2 | Instance hours, attached EBS volumes, public IPv4, data transfer | Pick instance size from memory/CPU measurements. Do not use an undersized free-tier instance if it causes restarts. Stop only when it is acceptable for the live demo to go offline. |
+| Application Load Balancer | ALB hours and usage capacity | Keep one ALB for the demo. Remove it only after the review or when the service is intentionally offline. |
+| NAT Gateway | Hourly charge plus processed data | Avoid adding NAT only by accident. A public-subnet EC2 with a public IPv4 can use outbound internet while its security group still allows inbound app traffic only from the ALB. Prefer private subnets/endpoints for stronger isolation when the added cost is acceptable. |
+| EBS | Provisioned disk and snapshots | Use only the disk size needed; monitor free space. Do not delete the database volume while data must be retained. |
+| CloudWatch | Log ingestion, stored logs, metrics, alarms | Set log retention (for example 7–14 days for a short demo). Keep essential health alarms; avoid high-cardinality custom metrics. |
+| S3 | Stored backups, banner images, deployment bundles, requests | Configure lifecycle rules for old deployment bundles and old images only after retaining rollback versions and required backups. Keep public access blocked. |
+| ECR | Old image layers | Add a lifecycle policy that keeps the currently deployed image, the previous known-good image, and their matching `-migrate` images. Do not expire every old tag. |
 
-Illustrative monthly traffic model:
+ACM public certificates do not have a separate certificate charge, but the ALB that uses the certificate does incur charges. A private subnet plus NAT, a multi-AZ database, and multi-AZ cache improve operations but increase the bill.
 
-| Tier | Monthly active users | Requests/user | Monthly requests | Peak concurrency | EC2 design |
-|---|---:|---:|---:|---:|---|
-| 1,000 | 1,000 | 20 | 20,000 | 10-20 | 1-2 t3.small |
-| 10,000 | 10,000 | 20 | 200,000 | 50-100 | 2 t3.small or t3.medium |
-| 100,000 | 100,000 | 20 | 2,000,000 | 200-400 | 2+ larger/scaled instances |
+## Low-risk savings while keeping the demo online
 
-Other assumptions:
+1. Start with one EC2 host and the ALB already described in [AWS_DEPLOYMENT.md](./AWS_DEPLOYMENT.md); do not add an Auto Scaling Group, RDS, or ElastiCache before measuring demand.
+2. Watch EC2 CPU, memory, disk, container restarts, and target response times. Resize based on observed load, not a guess. This Compose stack runs PostgreSQL, Redis, two APIs, a worker, and Nginx together, so memory is important.
+3. Keep the two API containers for rolling replacement. Removing one may reduce resource use but removes the current container-level rolling-deployment protection.
+4. Keep API and worker logs on stdout/stderr, but when CloudWatch shipping is added, set a short retention period and limit noisy debug logs.
+5. Use ECR/S3 lifecycle rules only after checking that the versions needed for rollback and restore are still retained.
+6. Use S3 default encryption and block public access. Do not trade away backups or access controls to save a small amount.
+7. Prefer a correctly sized instance over an oversized one. If changing to Graviton/ARM, build and test multi-architecture images first; the current workflow has not been validated for that change.
 
-- Region: ap-south-1.
-- ALB public.
-- 1 NAT Gateway.
-- 16 GB gp3 per EC2 instance.
-- 30-day CloudWatch log retention.
-- 100 GB/month transfer/egress allowance varies and must be calculated separately.
-- Public IPv4 charge and NAT hourly/data charges must be included.
-- MongoDB Atlas low-cost shared tier or small dedicated tier is separate.
-- Route 53 hosted zone and public ACM usage only as configured.
-- No KMS customer-managed key, WAF, EFS, or multi-region deployment.
+## Keep the app live until the demo
 
-## Illustrative ranges
+Do not stop or delete EC2, the ALB, or the database volume before the review if the live URL must work. Stopping EC2 can still leave EBS and other resources billable. Elastic IPs, public IPv4 addresses, load balancers, NAT gateways, snapshots, and stored data can also have separate charges.
 
-| Scale | EC2 + EBS | ALB | NAT/data | S3/ECR/CloudWatch | Atlas | Rough AWS total |
-|---|---:|---:|---:|---:|---:|---:|
-| 1,000 MAU | $15-$35 | $20-$30 | $35-$100 | $5-$20 | Separate | $75-$185 |
-| 10,000 MAU | $35-$90 | $20-$40 | $50-$150 | $10-$40 | Separate | $115-$320 |
-| 100,000 MAU | $180-$600+ | $40-$100+ | $100-$500+ | $30-$150+ | Separate | $350-$1,350+ |
+## Clean up after the review
 
-These ranges are for planning only. The NAT Gateway and public IPv4 charges can dominate an idle small assessment deployment.
+Only do this after confirming the demo is over and deciding whether database backups must be kept:
 
-For an assessment, a 2-instance t3.small architecture can be higher than a 1-instance deployment but is necessary for meaningful availability evidence.
+1. Save a final database backup and verify that it is readable.
+2. Remove the ALB/listeners/target group and domain record if they are no longer needed.
+3. Terminate the EC2 instance if the deployment is no longer needed. Separately decide whether to delete its EBS volumes and snapshots; terminating an instance does not always delete every attached resource.
+4. Remove unused NAT gateways, Elastic IPs/public IPv4 allocations, and VPC endpoints created only for this demo.
+5. Apply an ECR lifecycle policy or delete the repository only after preserving any images needed for future rollback.
+6. Keep required S3 backups. Delete deployment bundles, logs, images, and banners only according to the retention policy you chose.
+7. Check Cost Explorer again after cleanup to find resources that remain.
 
-## MongoDB Atlas
+## Production-cost warning
 
-M0/M2/M5 or equivalent managed tier availability and limits vary by provider region. Choose the lowest tier that:
-
-- Supports the test workload.
-- Supports transaction requirements.
-- Has backups or restore options adequate for the data.
-- Allows the required network access.
-- Fits the expected user/data volume.
-
-Atlas cost is an external billing model and must be added to AWS cost.
-
-## Current project optimizations already supported
-
-Implemented or designed:
-
-- Mock repository avoids database infrastructure for local development.
-- MongoDB is used through a repository interface instead of a self-managed EC2 database.
-- Environment-based configuration.
-- Modular frontend/backend structure.
-- Docker/Nginx/Node images.
-- Private EC2 subnets and no public IPv4.
-- One NAT Gateway to reduce assessment cost.
-- S3 gateway endpoint.
-- 30-day CloudWatch log retention.
-- gp3 16 GB EBS.
-- ASG target tracking.
-- ASG starts at zero until deployment.
-- S3 private block-public-access design.
-- ECR.
-
-Do not claim that the mock repository is cost-effective in production; it loses state and is not distributed.
-
-## Planned cost optimization
-
-1. Use t3.small or t3.micro only after sizing evidence.
-2. Scale ASG down outside demonstrations.
-3. Keep minimum 2 only for availability tests.
-4. Scale to zero only when downtime is acceptable.
-5. Use one NAT for assessment and per-AZ NAT for production availability if justified.
-6. Add S3 lifecycle rules for old releases.
-7. Set short log retention.
-8. Delete unused EBS volumes and snapshots.
-9. Release unused Elastic IPs.
-10. Avoid unused public IPv4 addresses.
-11. Remove stale ECR images.
-12. Remove unused load balancer targets/listeners.
-13. Use AWS Budgets and Cost Anomaly Detection.
-14. Evaluate Savings Plans only after predictable usage is proven.
-15. Avoid multi-region deployment unless RTO/RPO requires it.
-16. Use Route 53 and ACM only for a domain requirement.
-17. Use a private Atlas endpoint only if the Atlas plan and operational benefit justify it.
-
-## Cost versus availability
-
-| Choice | Cost | Availability impact |
-|---|---|---|
-| One EC2 instance | Lowest | No instance-failure tolerance |
-| Two EC2 instances across AZs | Higher | Meaningful application availability |
-| One NAT | Lower | NAT AZ/network failure risk |
-| One NAT per AZ | Higher | Better private-egress resilience |
-| M0/shared Atlas | Lowest | Limited features/throughput |
-| Dedicated Atlas | Higher | Better production controls and backup options |
-| ALB + ASG | Needed for this architecture | Load balancing and replacement |
-
-## AWS pricing checklist
-
-- [ ] EC2 instance hours.
-- [ ] EC2 ON/OFF or scaling period.
-- [ ] EBS gp3 provisioned size and IOPS/throughput.
-- [ ] Public IPv4 charges.
-- [ ] ALB hours and LCU usage.
-- [ ] NAT Gateway hourly and data processing.
-- [ ] Internet egress.
-- [ ] S3 storage and requests.
-- [ ] ECR storage and data transfer.
-- [ ] CloudWatch logs, metrics, and alarms.
-- [ ] Secrets Manager secret and API calls.
-- [ ] SSM Parameter/Session Manager usage.
-- [ ] Route 53 hosted zone/queries.
-- [ ] ACM public certificate usage.
-- [ ] MongoDB Atlas cluster/backup/data transfer.
-
-## Cost review procedure
-
-Weekly:
-
-1. Open AWS Cost Explorer.
-2. Filter by `ap-south-1`.
-3. Group by service.
-4. Identify NAT, EC2, ALB, public IPv4, and EBS.
-5. Compare deployed resources to the Terraform outputs.
-6. Verify ASG capacity.
-7. Check EBS/EIP orphan resources.
-8. Review Atlas billing.
-
-After testing:
-
-```powershell
-$asg = terraform -chdir=infra/terraform output -raw autoscaling_group_name
-aws autoscaling update-auto-scaling-group `
-  --auto-scaling-group-name $asg `
-  --min-size 0 --desired-capacity 0 --max-size 4
-```
-
-Only scale to zero if application downtime is acceptable.
-
-## Final cost checklist
-
-- [ ] Budget alerts configured.
-- [ ] ASG capacity appropriate.
-- [ ] NAT justified.
-- [ ] EIP has an attachment.
-- [ ] Test instances stopped/deleted.
-- [ ] CloudWatch retention set.
-- [ ] Old ECR/S3 releases removed.
-- [ ] No unneeded Route 53/ACM setup.
-- [ ] Atlas tier matched to usage.
-- [ ] Cost review evidence exported.
+High availability usually requires at least two availability zones plus replicated database/cache services. That is a deliberate cost increase, not a free scaling switch. The current single-host Compose setup is a demo deployment; see [ROLLBACK_HA_SCALING.md](./ROLLBACK_HA_SCALING.md) before increasing capacity.

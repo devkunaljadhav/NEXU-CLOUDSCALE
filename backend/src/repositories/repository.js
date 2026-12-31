@@ -1,11 +1,11 @@
 import { env } from "../config/env.js";
 import { mockRepository } from "./mockRepository.js";
-import { mongoRepository } from "./mongoRepository.js";
+import { postgresRepository } from "./postgresRepository.js";
 
 export function createRepository() {
-  if (env.databaseMode === "mock") return mockRepository;
-  if (env.databaseMode === "mongodb") return mongoRepository;
-  throw new Error("Unsupported DATABASE_MODE. Use 'mock' or 'mongodb'.");
+  if (env.databaseMode === "mock" && env.nodeEnv === "test") return mockRepository;
+  if (env.databaseMode === "postgres") return postgresRepository;
+  throw new Error("DATABASE_MODE must be 'postgres'; the mock repository is reserved for tests.");
 }
 
 export const repository = createRepository();

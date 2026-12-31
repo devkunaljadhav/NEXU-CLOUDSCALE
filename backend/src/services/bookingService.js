@@ -3,6 +3,7 @@ import { ApiError } from "../utils/ApiError.js";
 
 export const bookingService = {
   async create(payload) {
+    if (!payload.userId) throw new ApiError(401, "Authentication required");
     if (!payload.customer?.name?.trim()) throw new ApiError(400, "Customer name is required");
     if (!payload.customer?.email?.trim()) throw new ApiError(400, "Customer email is required");
     if (!payload.customer?.phone?.trim()) throw new ApiError(400, "Customer phone is required");
@@ -11,13 +12,13 @@ export const bookingService = {
     }
     return repository.createBooking(payload);
   },
-  getById(id) {
-    return repository.getBooking(id);
+  getById(id, userId, role) {
+    return repository.getBooking(id, userId, role);
   },
-  list() {
-    return repository.listBookings();
+  list(userId, role) {
+    return repository.listBookings(userId, role);
   },
-  updateStatus(id, status) {
-    return repository.updateBookingStatus(id, status);
+  cancel(id, userId, role) {
+    return repository.cancelBooking(id, userId, role);
   }
 };

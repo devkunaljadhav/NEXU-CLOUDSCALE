@@ -76,6 +76,7 @@ export const mockRepository = {
       const booking = {
         id: generateBookingId(),
         eventId: event.id,
+        userId: payload.userId,
         customer: clone(payload.customer),
         seats: sortSeats(payload.seats),
         totalAmount: event.ticketPrice * payload.seats.length,
@@ -87,36 +88,29 @@ export const mockRepository = {
       return clone(booking);
     });
   },
-  async getBooking(id) {
+  async getBooking(id, userId, role) {
     const booking = bookings.find((item) => item.id === id);
     if (!booking) throw new ApiError(404, "Booking not found");
+    if (role !== "ADMIN" && booking.userId !== userId) throw new ApiError(403, "Forbidden");
     return clone(booking);
   },
-  async listBookings() {
-    return clone(bookings).map(({ customer, ...booking }) => ({
+  async listBookings(userId, role) {
+    return clone(bookings)
+      .filter((booking) => role === "ADMIN" || booking.userId === userId)
+      .map(({ customer, ...booking }) => ({
       ...booking,
       customer: { name: customer.name }
     }));
   },
-  async updateBookingStatus(id, status) {
+  async cancelBooking(id, userId, role) {
     return withLock(async () => {
       const booking = bookings.find((item) => item.id === id);
       if (!booking) throw new ApiError(404, "Booking not found");
-      if (!["PENDING", "CONFIRMED", "CANCELLED"].includes(status)) {
-        throw new ApiError(400, "Invalid booking status");
-      }
+      if (role !== "ADMIN" && booking.userId !== userId) throw new ApiError(403, "Forbidden");
       if (booking.status === "CANCELLED") throw new ApiError(400, "A cancelled booking cannot change status");
-      if (booking.status === "CONFIRMED" && status !== "CANCELLED") {
-        throw new ApiError(400, "A confirmed booking can only be cancelled");
-      }
-      if (booking.status === "PENDING" && status === "PENDING") {
-        throw new ApiError(400, "Booking is already pending");
-      }
-      booking.status = status;
-      if (status === "CANCELLED") {
-        const event = events.find((item) => item.id === booking.eventId);
-        event.bookedSeats = event.bookedSeats.filter((seat) => !booking.seats.includes(seat));
-      }
+      booking.status = "CANCELLED";
+      const event = events.find((item) => item.id === booking.eventId);
+      event.bookedSeats = event.bookedSeats.filter((seat) => !booking.seats.includes(seat));
       return clone(booking);
     });
   },
