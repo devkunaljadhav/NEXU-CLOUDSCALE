@@ -8,7 +8,7 @@ This is the main step-by-step guide for understanding the app, running it locall
 
 ### 1. AWS resources तयार करा
 
-1. **ECR repository:** ECR मध्ये private repository तयार करा. उदाहरण नाव `nexu-ticket-api`. GitHub Actions API आणि database migration साठी Docker images येथे push करेल.
+1. **ECR repository:** ECR मध्ये private repository तयार करा. तुमच्या दिलेल्या infrastructure नुसार नाव `nexu-ticket-app` आहे. GitHub Actions API आणि database migration साठी Docker images येथे push करेल.
 2. **Deployment S3 bucket:** private S3 bucket तयार करा. Public access पूर्णपणे block करा आणि default encryption सुरू ठेवा. GitHub Actions release bundle `releases/<commit-sha>/` खाली साठवते.
 3. **Banner S3 bucket:** event banner upload करायचे असल्यास वेगळा S3 bucket तयार करा. तो deployment bundle bucket पेक्षा वेगळा ठेवा. Public access देण्याऐवजी CloudFront वापरणे अधिक सुरक्षित आहे.
 4. **EC2 instance:** supported Linux AMI वापरा. Docker Engine, Docker Compose v2, AWS CLI आणि Systems Manager Agent स्थापित करा. PostgreSQL, Redis, Nginx, दोन API containers आणि worker एकाच host वर चालणार असल्याने पुरेशी memory असलेला instance निवडा. Systems Manager मध्ये instance `Online` असल्याची खात्री करा.
@@ -47,16 +47,17 @@ GitHub repository → **Settings → Secrets and variables → Actions** ये�
 
 | नाव | Value |
 | --- | --- |
-| `AWS_REGION` | AWS resources चा region |
-| `ECR_REPOSITORY` | उदाहरणार्थ `nexu-ticket-api` |
-| `DEPLOY_BUCKET` | Deployment S3 bucket चे नाव |
-| `EC2_INSTANCE_ID` | EC2 instance ID |
+| `AWS_REGION` | `ap-south-1` |
+| `ECR_REPOSITORY` | `nexu-ticket-app` |
+| `DEPLOY_BUCKET` | `nexu-deploy-kunal-unique123` |
+| `EC2_INSTANCE_ID` | `i-0017821c17de200e3` |
+| `HEALTHCHECK_URL` | `https://api.kunalcloud.shop/health/ready` |
 
 **Secret** तयार करा:
 
 | नाव | Value |
 | --- | --- |
-| `AWS_DEPLOY_ROLE_ARN` | GitHub OIDC role चा ARN |
+| `AWS_DEPLOY_ROLE_ARN` | GitHub OIDC role चा ARN, उदा. `arn:aws:iam::298713973935:role/<तुमच्या-role-चे-नाव>` |
 
 AWS access key किंवा secret key GitHub Secrets मध्ये जोडू नका. `main` branch साठी repository चे review/protection rules configure करा.
 
@@ -157,7 +158,7 @@ Use the same AWS region for EC2, ECR, the deployment-bundle bucket, and the ALB.
 
 ### 1. Create the required resources
 
-1. Create an ECR repository, for example `nexu-ticket-api`.
+1. Use the existing ECR repository `nexu-ticket-app` in `ap-south-1`.
 2. Create a private S3 deployment-bundle bucket. Block public access and enable default encryption. Bundles are stored under `releases/<commit-sha>/`.
 3. Create a separate S3 bucket for event banners. If banners must be readable from a private bucket, configure CloudFront and use its URL as `S3_PUBLIC_BASE_URL`.
 4. Create an EC2 instance with enough memory for the API, worker, PostgreSQL, Redis, Nginx, and the OS. A tiny instance may run out of memory; measure it instead of assuming free-tier sizing is sufficient. Install Docker Engine, Docker Compose v2, AWS CLI, and the Systems Manager Agent. Confirm the instance is **Online** in Systems Manager.
@@ -176,20 +177,20 @@ For a low-complexity demo, the EC2 instance may have outbound internet access fo
 
 ### 3. Create IAM roles
 
-Attach `AmazonSSMManagedInstanceCore` to the EC2 role, then add only:
+For the supplied infrastructure, use account `298713973935`, region `ap-south-1`, repository `nexu-ticket-app`, deployment bucket `nexu-deploy-kunal-unique123`, and instance `i-0017821c17de200e3`. Attach `AmazonSSMManagedInstanceCore` to the EC2 role, then add only:
 
-- ECR pull: `ecr:GetAuthorizationToken` on `*`; `ecr:BatchCheckLayerAvailability`, `ecr:BatchGetImage`, and `ecr:GetDownloadUrlForLayer` on the app repository.
-- Deployment bundle read: `s3:GetObject` on `arn:aws:s3:::<deploy-bucket>/releases/*`.
+- ECR pull: `ecr:GetAuthorizationToken` on `*`; `ecr:BatchCheckLayerAvailability`, `ecr:BatchGetImage`, and `ecr:GetDownloadUrlForLayer` on `arn:aws:ecr:ap-south-1:298713973935:repository/nexu-ticket-app`.
+- Deployment bundle read: `s3:GetObject` on `arn:aws:s3:::nexu-deploy-kunal-unique123/releases/*`.
 - Banner upload: `s3:PutObject` on `arn:aws:s3:::<banner-bucket>/events/*`.
 - If using the manual backup steps in the operations guide, add `s3:PutObject` on `arn:aws:s3:::<backup-bucket>/postgres/*` and `s3:GetObject` on the same prefix for restore tests.
 
-Create a separate GitHub Actions role using the `token.actions.githubusercontent.com` OIDC provider. Restrict the trust policy to audience `sts.amazonaws.com` and subject `repo:devkunaljadhav/NEXU-CLOUDSCALE:ref:refs/heads/main`. Grant:
+Create a separate GitHub Actions role using the `token.actions.githubusercontent.com` OIDC provider (audience `sts.amazonaws.com`). Restrict the trust policy subject to `repo:devkunaljadhav/NEXU-CLOUDSCALE:ref:refs/heads/main`. Grant:
 
-- ECR push: `ecr:GetAuthorizationToken` on `*`; `ecr:BatchCheckLayerAvailability`, `ecr:CompleteLayerUpload`, `ecr:InitiateLayerUpload`, `ecr:PutImage`, and `ecr:UploadLayerPart` on the app repository.
-- `s3:PutObject` on `arn:aws:s3:::<deploy-bucket>/releases/*`.
-- `ssm:SendCommand` for the `AWS-RunShellScript` document and this EC2 instance; `ssm:GetCommandInvocation` on `*`.
+- ECR push: `ecr:GetAuthorizationToken` on `*`; `ecr:BatchCheckLayerAvailability`, `ecr:CompleteLayerUpload`, `ecr:InitiateLayerUpload`, `ecr:PutImage`, and `ecr:UploadLayerPart` on `arn:aws:ecr:ap-south-1:298713973935:repository/nexu-ticket-app`.
+- `s3:PutObject` on `arn:aws:s3:::nexu-deploy-kunal-unique123/releases/*`.
+- `ssm:SendCommand` scoped to the `AWS-RunShellScript` document and EC2 instance ARN `arn:aws:ec2:ap-south-1:298713973935:instance/i-0017821c17de200e3`; `ssm:GetCommandInvocation` on `*`.
 
-Do not create long-lived AWS access keys for the workflow. The workflow assumes its role with OIDC; the EC2 host uses its instance profile.
+Do not create long-lived AWS access keys for the workflow. The workflow assumes its role with OIDC; the EC2 host uses its instance profile. Choose a role name yourself; its ARN will have the form `arn:aws:iam::298713973935:role/<role-name>`.
 
 ### 4. Set the GitHub values
 
@@ -197,13 +198,15 @@ In **Repository → Settings → Secrets and variables → Actions**, add:
 
 | Name | Type | Example/value |
 | --- | --- | --- |
-| `AWS_REGION` | Variable | Region used for the resources |
-| `ECR_REPOSITORY` | Variable | `nexu-ticket-api` |
-| `DEPLOY_BUCKET` | Variable | Private deployment-bundle bucket name |
-| `EC2_INSTANCE_ID` | Variable | EC2 instance ID |
-| `AWS_DEPLOY_ROLE_ARN` | Secret | GitHub OIDC role ARN |
+| `AWS_REGION` | Variable | `ap-south-1` |
+| `ECR_REPOSITORY` | Variable | `nexu-ticket-app` |
+| `DEPLOY_BUCKET` | Variable | `nexu-deploy-kunal-unique123` |
+| `EC2_INSTANCE_ID` | Variable | `i-0017821c17de200e3` |
+| `HEALTHCHECK_URL` | Variable | `https://api.kunalcloud.shop/health/ready` |
+| `AWS_DEPLOY_ROLE_ARN` | Secret | `arn:aws:iam::298713973935:role/<role-name-you-created>` |
 
 Protect `main` with your normal review rules. Do not add AWS keys as GitHub secrets.
+The workflow sends SSM commands to this one configured instance ID. It does not perform an Auto Scaling Group rolling deployment; if the group replaces the instance, update this variable and ensure the replacement has the required instance profile and host setup.
 
 ### 5. Prepare the host environment
 
@@ -227,7 +230,7 @@ The deployment process does not upload or replace this file. Do not place AWS ac
 2. Open **GitHub → Actions**. The workflow runs backend tests and Prisma validation, builds runtime and migration images, scans both with Trivy, and stops on fixable HIGH/CRITICAL findings.
 3. After successful scans, the workflow pushes commit-SHA-tagged images to ECR, stores the deployment bundle in S3, and uses SSM to run the EC2 deployment script.
 4. The first run starts the Compose stack and waits for health checks. Later runs apply migrations, update API 1 and wait for health, update API 2 and wait for health, then update the worker. Nginx retries the other API during a replacement. A failed rollout attempts to restore the previous API images and Nginx configuration.
-5. In EC2's target group, confirm the instance is healthy. Open `https://<your-domain>/health/ready`; expect HTTP 200 and `"status":"ready"`.
+5. After SSM deployment succeeds, the workflow retries the public `HEALTHCHECK_URL` until it returns HTTP 200. In EC2's target group, also confirm the instance is healthy. The current endpoint is `https://api.kunalcloud.shop/health/ready`.
 6. Use the admin account you configured to sign in through Postman. There is intentionally no shared/default admin password in this repository.
 
 ## Current gaps to know before presenting this as production-ready
@@ -237,6 +240,6 @@ The deployment process does not upload or replace this file. Do not place AWS ac
 - **High availability:** one EC2 host and local PostgreSQL/Redis volumes are single points of failure. Two API containers protect against one API-container restart only.
 - **Load evidence:** no 1,000-concurrent-user load test has been run. Do not promise that capacity until measured in a staging environment.
 - **Rate limiting:** current limits are in-memory and per API process; they are not a shared/global quota.
-- **Live endpoint and admin account:** this repository does not contain AWS account, domain, ECR, EC2, or admin credentials. Create these manually; do not publish credentials in this document.
+- **Admin credentials:** do not commit admin credentials or AWS secrets. Resource identifiers and the public health URL in this guide are operator-provided configuration values, not proof that the required IAM roles, GitHub settings, or deployment permissions are configured.
 
 For cost controls, see [COST_OPTIMIZATION.md](./COST_OPTIMIZATION.md). For deployment rollback, backups, restore validation, high availability, and scaling, see [ROLLBACK_HA_SCALING.md](./ROLLBACK_HA_SCALING.md). Keep the demo live until the review, then follow the cleanup section in the cost guide.
