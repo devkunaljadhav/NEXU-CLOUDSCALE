@@ -7,6 +7,10 @@ on:
 
 permissions:
   contents: read
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: protocol.version
+  GIT_CONFIG_VALUE_0: "0"
 
 jobs:
   test:
@@ -15,7 +19,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
           ref: ${{ github.event_name == 'push' && 'main' || github.ref }}
       - uses: actions/setup-node@v4
         with:
@@ -54,7 +58,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
           ref: ${{ github.event_name == 'push' && 'main' || github.ref }}
 
       - name: Validate deployment configuration
