@@ -7,10 +7,6 @@ on:
 
 permissions:
   contents: read
-env:
-  GIT_CONFIG_COUNT: "1"
-  GIT_CONFIG_KEY_0: protocol.version
-  GIT_CONFIG_VALUE_0: "0"
 
 jobs:
   test:
