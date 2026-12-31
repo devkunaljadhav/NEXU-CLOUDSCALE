@@ -2,50 +2,50 @@
 
 This is the main step-by-step guide for understanding the app, running it locally, and deploying it to AWS. Do not commit `.env` files, passwords, AWS keys, or a real admin password.
 
-## AWS वर deploy कसे करायचे (लोकल app न चालवता)
+## How to deploy to AWS (without running the app locally)
 
-या पद्धतीत app तुमच्या संगणकावर चालवायची गरज नाही. AWS resources एकदा तयार केल्यानंतर `main` branch वर code push केल्यावर GitHub Actions tests, image build आणि EC2 deployment आपोआप चालवते. AWS मधील सर्व resources शक्यतो एकाच region मध्ये तयार करा.
+This method does not require the app to run on your computer. After the AWS resources are created, GitHub Actions automatically runs tests, builds the images, and deploys to EC2 whenever code is pushed to the `main` branch. Create most AWS resources in the same region.
 
-### 1. AWS resources तयार करा
+### 1. Create the AWS resources
 
-1. **ECR repository:** ECR मध्ये private repository तयार करा. तुमच्या दिलेल्या infrastructure नुसार नाव `nexu-ticket-app` आहे. GitHub Actions API आणि database migration साठी Docker images येथे push करेल.
-2. **Deployment S3 bucket:** private S3 bucket तयार करा. Public access पूर्णपणे block करा आणि default encryption सुरू ठेवा. GitHub Actions release bundle `releases/<commit-sha>/` खाली साठवते.
-3. **Banner S3 bucket:** event banner upload करायचे असल्यास वेगळा S3 bucket तयार करा. तो deployment bundle bucket पेक्षा वेगळा ठेवा. Public access देण्याऐवजी CloudFront वापरणे अधिक सुरक्षित आहे.
-4. **EC2 instance:** supported Linux AMI वापरा. Docker Engine, Docker Compose v2, AWS CLI आणि Systems Manager Agent स्थापित करा. PostgreSQL, Redis, Nginx, दोन API containers आणि worker एकाच host वर चालणार असल्याने पुरेशी memory असलेला instance निवडा. Systems Manager मध्ये instance `Online` असल्याची खात्री करा.
-5. **EC2 instance role:** `AmazonSSMManagedInstanceCore` जोडा. तसेच EC2 ला ECR मधून images pull करण्याची आणि deployment S3 bucket मधील `releases/*` files वाचण्याची परवानगी द्या. Banner upload असल्यास banner bucket मधील `events/*` objects लिहिण्याची परवानगी द्या.
-6. **GitHub Actions role:** GitHub साठी AWS OIDC वापरा; access keys तयार करू नका. Trust policy या repository आणि `main` branch पुरती मर्यादित ठेवा: `repo:devkunaljadhav/NEXU-CLOUDSCALE:ref:refs/heads/main`. Role ला app ECR repository मध्ये images push, deployment bucket मध्ये bundle upload, आणि या EC2 instance वर SSM command पाठवणे व त्याचा निकाल वाचणे एवढ्याच permissions द्या. आवश्यक actions आणि resource ARN साठी खालील “Create IAM roles” विभाग पहा.
+1. **ECR repository:** Create a private repository in ECR. Based on this infrastructure, the repository name is `nexu-ticket-app`. GitHub Actions will push the API and database migration Docker images to this repository.
+2. **Deployment S3 bucket:** Create a private S3 bucket, block all public access, and enable default encryption. GitHub Actions stores release bundles under `releases/<commit-sha>/`.
+3. **Banner S3 bucket:** If event banner uploads are required, create a separate S3 bucket. Keep it separate from the deployment bundle bucket. CloudFront is safer than granting public access directly.
+4. **EC2 instance:** Use a supported Linux AMI. Install Docker Engine, Docker Compose v2, the AWS CLI, and the Systems Manager Agent. Choose an instance with enough memory because PostgreSQL, Redis, Nginx, two API containers, and the worker run on the same host. Confirm that the instance reports `Online` in Systems Manager.
+5. **EC2 instance role:** Attach `AmazonSSMManagedInstanceCore`. Also allow EC2 to pull images from ECR and read `releases/*` files from the deployment S3 bucket. If banner uploads are used, allow writes to `events/*` objects in the banner bucket.
+6. **GitHub Actions role:** Use AWS OIDC for GitHub and do not create access keys. Restrict the trust policy to this repository and the `main` branch: `repo:devkunaljadhav/NEXU-CLOUDSCALE:ref:refs/heads/main`. Grant the role only permission to push app images to the ECR repository, upload bundles to the deployment bucket, send an SSM command to this EC2 instance, and read the command result. See the “Create IAM roles” section below for the required actions and resource ARNs.
 
-### 2. Network आणि HTTPS configure करा
+### 2. Configure the network and HTTPS
 
-1. **ALB security group:** वापरकर्त्यांकडून HTTPS `443` allow करा. HTTP `80` फक्त HTTPS redirect हवे असल्यास allow करा.
-2. **EC2 security group:** TCP `8080` फक्त ALB च्या security group कडून allow करा. `8080`, PostgreSQL `5432` किंवा Redis `6379` सर्व इंटरनेटसाठी उघडू नका. SSH ऐवजी SSM वापरा.
-3. EC2 ला ECR, S3 आणि Systems Manager शी HTTPS द्वारे संपर्क साधता आला पाहिजे. त्यासाठी internet egress, NAT किंवा योग्य VPC endpoints असावेत.
-4. Domain साठी ACM certificate तयार करून DNS ने validate करा. Certificate ALB च्याच region मध्ये असावा.
-5. Internet-facing Application Load Balancer तयार करा. HTTPS listener `443` ला certificate द्या आणि HTTP target group port `8080` वर तयार करा. Target health check path `/health/ready` ठेवा. HTTPS listener-ला त्या target group कडे route करा. Domain चा DNS record ALB कडे point करा.
+1. **ALB security group:** Allow HTTPS `443` from users. Allow HTTP `80` only if an HTTPS redirect is required.
+2. **EC2 security group:** Allow TCP `8080` only from the ALB security group. Do not expose `8080`, PostgreSQL `5432`, or Redis `6379` to the internet. Use SSM instead of SSH.
+3. EC2 must be able to connect to ECR, S3, and Systems Manager over HTTPS. Configure internet egress, a NAT gateway, or suitable VPC endpoints.
+4. Create an ACM certificate for the domain and validate it through DNS. The certificate must be in the same region as the ALB.
+5. Create an internet-facing Application Load Balancer. Attach the certificate to the HTTPS listener on port `443`, and create an HTTP target group for port `8080`. Set the target health check path to `/health/ready`. Route the HTTPS listener to that target group and point the domain DNS record to the ALB.
 
-### 3. EC2 वर secret environment file तयार करा
+### 3. Create the secret environment file on EC2
 
-SSM Session Manager वापरून EC2 वर `/opt/nexu/.env` तयार करा. खालील values स्वतःच्या values ने भरा:
+Use SSM Session Manager to create `/opt/nexu/.env` on EC2. Replace the placeholders with your own values:
 
 ```dotenv
-POSTGRES_PASSWORD=<लांब-random-password>
-JWT_ACCESS_SECRET=<लांब-random-secret>
-ADMIN_EMAIL=<तुमचा-admin-email>
-ADMIN_PASSWORD=<स्वतंत्र-मजबूत-password>
-AWS_REGION=<तुमचा-region>
+POSTGRES_PASSWORD=<long-random-password>
+JWT_ACCESS_SECRET=<long-random-secret>
+ADMIN_EMAIL=<your-admin-email>
+ADMIN_PASSWORD=<separate-strong-password>
+AWS_REGION=<your-region>
 S3_BUCKET_NAME=<banner-bucket-name>
-S3_PUBLIC_BASE_URL=<CloudFront-base-URL-किंवा-रिकामे>
+S3_PUBLIC_BASE_URL=<CloudFront-base-URL-or-empty>
 ```
 
-`.env` ची permission `600` ठेवा. AWS access keys या file मध्ये ठेवू नका; EC2 instance role वापरा. Deployment workflow `.env` upload किंवा replace करत नाही. Admin values पहिल्या seed वेळी वापरले जातात; आधीपासून तयार असलेल्या admin account चा password `.env` बदलल्याने बदलत नाही.
+Set the `.env` permissions to `600`. Do not store AWS access keys in this file; use the EC2 instance role instead. The deployment workflow does not upload or replace `.env`. Admin values are used during the initial seed; changing `.env` does not change the password of an admin account that already exists.
 
-### 4. GitHub Actions मध्ये values भरा
+### 4. Add values to GitHub Actions
 
-GitHub repository → **Settings → Secrets and variables → Actions** येथे:
+Go to the GitHub repository → **Settings → Secrets and variables → Actions**:
 
-**Variables** तयार करा:
+**Create variables:**
 
-| नाव | Value |
+| Name | Value |
 | --- | --- |
 | `AWS_REGION` | `ap-south-1` |
 | `ECR_REPOSITORY` | `nexu-ticket-app` |
@@ -53,37 +53,37 @@ GitHub repository → **Settings → Secrets and variables → Actions** ये�
 | `EC2_INSTANCE_ID` | `i-0017821c17de200e3` |
 | `HEALTHCHECK_URL` | `https://api.kunalcloud.shop/health/ready` |
 
-**Secret** तयार करा:
+**Create a secret:**
 
-| नाव | Value |
+| Name | Value |
 | --- | --- |
-| `AWS_DEPLOY_ROLE_ARN` | GitHub OIDC role चा ARN, उदा. `arn:aws:iam::298713973935:role/<तुमच्या-role-चे-नाव>` |
+| `AWS_DEPLOY_ROLE_ARN` | ARN of the GitHub OIDC role, for example `arn:aws:iam::298713973935:role/<your-role-name>` |
 
-AWS access key किंवा secret key GitHub Secrets मध्ये जोडू नका. `main` branch साठी repository चे review/protection rules configure करा.
+Do not add AWS access keys or secret keys to GitHub Secrets. Configure repository review and protection rules for the `main` branch.
 
-### 5. Deployment सुरू करा
+### 5. Start the deployment
 
-1. बदललेला code `main` branch वर push करा.
-2. GitHub repository मधील **Actions → Test, scan, and deploy** येथे run पाहा. हवे असल्यास `main` branch वरून **Run workflow** वापरा.
-3. Workflow tests आणि Prisma validation चालवतो, runtime/migration Docker images build करतो आणि Trivy scan करतो. Fixable HIGH/CRITICAL findings आढळल्यास deployment थांबू शकतो.
-4. Checks पास झाल्यावर images ECR मध्ये push होतात, deployment bundle S3 मध्ये जाते आणि SSM द्वारे EC2 वर deployment script चालते.
-5. पहिल्या deployment मध्ये पूर्ण Compose stack सुरू होतो. पुढील deployment मध्ये migration नंतर API containers एकामागोमाग update होतात, health तपासली जाते आणि worker update होतो. Health check अयशस्वी झाल्यास script आधीची API images आणि Nginx config परत आणण्याचा प्रयत्न करते.
+1. Push the changed code to the `main` branch.
+2. In the GitHub repository, open **Actions → Test, scan, and deploy** to view the run. If needed, use **Run workflow** from the `main` branch.
+3. The workflow runs tests and Prisma validation, builds the runtime and migration Docker images, and scans them with Trivy. It may stop the deployment if fixable HIGH or CRITICAL findings are found.
+4. After the checks pass, the images are pushed to ECR, the deployment bundle is uploaded to S3, and the EC2 deployment script runs through SSM.
+5. The first deployment starts the complete Compose stack. Later deployments apply migrations, update the API containers one at a time, run health checks, and then update the worker. If the health check fails, the script attempts to restore the previous API images and Nginx configuration.
 
-### 6. Deploy तपासा
+### 6. Verify the deployment
 
-1. GitHub Actions run `Success` झाला आहे का पाहा. अयशस्वी झाल्यास Actions मधील failed step logs तपासा.
-2. AWS Console → EC2 → **Target Groups** मध्ये EC2 target `Healthy` दिसतो याची खात्री करा.
-3. `https://<तुमचा-domain>/health/ready` उघडा. HTTP `200` आणि `"status":"ready"` अपेक्षित आहे.
-4. Postman collection वापरून login आणि API requests तपासा.
+1. Confirm that the GitHub Actions run reports `Success`. If it fails, inspect the failed step logs in Actions.
+2. In AWS Console → EC2 → **Target Groups**, confirm that the EC2 target reports `Healthy`.
+3. Open `https://<your-domain>/health/ready`. HTTP `200` with `"status":"ready"` is expected.
+4. Use the Postman collection to test login and API requests.
 
-### काय करू नये
+### What not to do
 
-- `.env`, passwords, JWT secret किंवा AWS keys Git मध्ये commit करू नका.
-- EC2 वर `8080`, PostgreSQL `5432` किंवा Redis `6379` public करू नका.
-- GitHub Actions साठी दीर्घकाळ टिकणाऱ्या AWS access keys वापरू नका.
-- `docker compose down -v` चालवू नका; यामुळे PostgreSQL/Redis volumes मधील data delete होऊ शकतो.
-- Database migration rollback होईल असे समजू नका. App image rollback migration उलटवत नाही; migration backward-compatible ठेवा.
-- या setup ला high availability किंवा automated backup समजू नका. App, PostgreSQL आणि Redis एकाच EC2 host वर आहेत; scheduled backup/restore test सध्या configured नाही.
+- Do not commit `.env`, passwords, JWT secrets, or AWS keys to Git.
+- Do not expose EC2 port `8080`, PostgreSQL `5432`, or Redis `6379` publicly.
+- Do not use long-lived AWS access keys for GitHub Actions.
+- Do not run `docker compose down -v`; it deletes PostgreSQL and Redis data volumes.
+- Do not assume that a database migration is reversible. An application image rollback does not reverse a migration; migrations must remain backward-compatible.
+- Do not treat this setup as highly available or as an automated backup solution. The app, PostgreSQL, and Redis run on the same EC2 host, and no scheduled backup/restore test is currently configured.
 
 ## What is in this repository
 
