@@ -2,6 +2,88 @@
 
 This is the main step-by-step guide for understanding the app, running it locally, and deploying it to AWS. Do not commit `.env` files, passwords, AWS keys, or a real admin password.
 
+## AWS वर deploy कसे करायचे (लोकल app न चालवता)
+
+या पद्धतीत app तुमच्या संगणकावर चालवायची गरज नाही. AWS resources एकदा तयार केल्यानंतर `main` branch वर code push केल्यावर GitHub Actions tests, image build आणि EC2 deployment आपोआप चालवते. AWS मधील सर्व resources शक्यतो एकाच region मध्ये तयार करा.
+
+### 1. AWS resources तयार करा
+
+1. **ECR repository:** ECR मध्ये private repository तयार करा. उदाहरण नाव `nexu-ticket-api`. GitHub Actions API आणि database migration साठी Docker images येथे push करेल.
+2. **Deployment S3 bucket:** private S3 bucket तयार करा. Public access पूर्णपणे block करा आणि default encryption सुरू ठेवा. GitHub Actions release bundle `releases/<commit-sha>/` खाली साठवते.
+3. **Banner S3 bucket:** event banner upload करायचे असल्यास वेगळा S3 bucket तयार करा. तो deployment bundle bucket पेक्षा वेगळा ठेवा. Public access देण्याऐवजी CloudFront वापरणे अधिक सुरक्षित आहे.
+4. **EC2 instance:** supported Linux AMI वापरा. Docker Engine, Docker Compose v2, AWS CLI आणि Systems Manager Agent स्थापित करा. PostgreSQL, Redis, Nginx, दोन API containers आणि worker एकाच host वर चालणार असल्याने पुरेशी memory असलेला instance निवडा. Systems Manager मध्ये instance `Online` असल्याची खात्री करा.
+5. **EC2 instance role:** `AmazonSSMManagedInstanceCore` जोडा. तसेच EC2 ला ECR मधून images pull करण्याची आणि deployment S3 bucket मधील `releases/*` files वाचण्याची परवानगी द्या. Banner upload असल्यास banner bucket मधील `events/*` objects लिहिण्याची परवानगी द्या.
+6. **GitHub Actions role:** GitHub साठी AWS OIDC वापरा; access keys तयार करू नका. Trust policy या repository आणि `main` branch पुरती मर्यादित ठेवा: `repo:devkunaljadhav/NEXU-CLOUDSCALE:ref:refs/heads/main`. Role ला app ECR repository मध्ये images push, deployment bucket मध्ये bundle upload, आणि या EC2 instance वर SSM command पाठवणे व त्याचा निकाल वाचणे एवढ्याच permissions द्या. आवश्यक actions आणि resource ARN साठी खालील “Create IAM roles” विभाग पहा.
+
+### 2. Network आणि HTTPS configure करा
+
+1. **ALB security group:** वापरकर्त्यांकडून HTTPS `443` allow करा. HTTP `80` फक्त HTTPS redirect हवे असल्यास allow करा.
+2. **EC2 security group:** TCP `8080` फक्त ALB च्या security group कडून allow करा. `8080`, PostgreSQL `5432` किंवा Redis `6379` सर्व इंटरनेटसाठी उघडू नका. SSH ऐवजी SSM वापरा.
+3. EC2 ला ECR, S3 आणि Systems Manager शी HTTPS द्वारे संपर्क साधता आला पाहिजे. त्यासाठी internet egress, NAT किंवा योग्य VPC endpoints असावेत.
+4. Domain साठी ACM certificate तयार करून DNS ने validate करा. Certificate ALB च्याच region मध्ये असावा.
+5. Internet-facing Application Load Balancer तयार करा. HTTPS listener `443` ला certificate द्या आणि HTTP target group port `8080` वर तयार करा. Target health check path `/health/ready` ठेवा. HTTPS listener-ला त्या target group कडे route करा. Domain चा DNS record ALB कडे point करा.
+
+### 3. EC2 वर secret environment file तयार करा
+
+SSM Session Manager वापरून EC2 वर `/opt/nexu/.env` तयार करा. खालील values स्वतःच्या values ने भरा:
+
+```dotenv
+POSTGRES_PASSWORD=<लांब-random-password>
+JWT_ACCESS_SECRET=<लांब-random-secret>
+ADMIN_EMAIL=<तुमचा-admin-email>
+ADMIN_PASSWORD=<स्वतंत्र-मजबूत-password>
+AWS_REGION=<तुमचा-region>
+S3_BUCKET_NAME=<banner-bucket-name>
+S3_PUBLIC_BASE_URL=<CloudFront-base-URL-किंवा-रिकामे>
+```
+
+`.env` ची permission `600` ठेवा. AWS access keys या file मध्ये ठेवू नका; EC2 instance role वापरा. Deployment workflow `.env` upload किंवा replace करत नाही. Admin values पहिल्या seed वेळी वापरले जातात; आधीपासून तयार असलेल्या admin account चा password `.env` बदलल्याने बदलत नाही.
+
+### 4. GitHub Actions मध्ये values भरा
+
+GitHub repository → **Settings → Secrets and variables → Actions** येथे:
+
+**Variables** तयार करा:
+
+| नाव | Value |
+| --- | --- |
+| `AWS_REGION` | AWS resources चा region |
+| `ECR_REPOSITORY` | उदाहरणार्थ `nexu-ticket-api` |
+| `DEPLOY_BUCKET` | Deployment S3 bucket चे नाव |
+| `EC2_INSTANCE_ID` | EC2 instance ID |
+
+**Secret** तयार करा:
+
+| नाव | Value |
+| --- | --- |
+| `AWS_DEPLOY_ROLE_ARN` | GitHub OIDC role चा ARN |
+
+AWS access key किंवा secret key GitHub Secrets मध्ये जोडू नका. `main` branch साठी repository चे review/protection rules configure करा.
+
+### 5. Deployment सुरू करा
+
+1. बदललेला code `main` branch वर push करा.
+2. GitHub repository मधील **Actions → Test, scan, and deploy** येथे run पाहा. हवे असल्यास `main` branch वरून **Run workflow** वापरा.
+3. Workflow tests आणि Prisma validation चालवतो, runtime/migration Docker images build करतो आणि Trivy scan करतो. Fixable HIGH/CRITICAL findings आढळल्यास deployment थांबू शकतो.
+4. Checks पास झाल्यावर images ECR मध्ये push होतात, deployment bundle S3 मध्ये जाते आणि SSM द्वारे EC2 वर deployment script चालते.
+5. पहिल्या deployment मध्ये पूर्ण Compose stack सुरू होतो. पुढील deployment मध्ये migration नंतर API containers एकामागोमाग update होतात, health तपासली जाते आणि worker update होतो. Health check अयशस्वी झाल्यास script आधीची API images आणि Nginx config परत आणण्याचा प्रयत्न करते.
+
+### 6. Deploy तपासा
+
+1. GitHub Actions run `Success` झाला आहे का पाहा. अयशस्वी झाल्यास Actions मधील failed step logs तपासा.
+2. AWS Console → EC2 → **Target Groups** मध्ये EC2 target `Healthy` दिसतो याची खात्री करा.
+3. `https://<तुमचा-domain>/health/ready` उघडा. HTTP `200` आणि `"status":"ready"` अपेक्षित आहे.
+4. Postman collection वापरून login आणि API requests तपासा.
+
+### काय करू नये
+
+- `.env`, passwords, JWT secret किंवा AWS keys Git मध्ये commit करू नका.
+- EC2 वर `8080`, PostgreSQL `5432` किंवा Redis `6379` public करू नका.
+- GitHub Actions साठी दीर्घकाळ टिकणाऱ्या AWS access keys वापरू नका.
+- `docker compose down -v` चालवू नका; यामुळे PostgreSQL/Redis volumes मधील data delete होऊ शकतो.
+- Database migration rollback होईल असे समजू नका. App image rollback migration उलटवत नाही; migration backward-compatible ठेवा.
+- या setup ला high availability किंवा automated backup समजू नका. App, PostgreSQL आणि Redis एकाच EC2 host वर आहेत; scheduled backup/restore test सध्या configured नाही.
+
 ## What is in this repository
 
 - Express API with user/admin JWT authentication.
